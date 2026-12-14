@@ -56,7 +56,7 @@ export function createApp({ env = process.env, clientFactory = createClient, now
 
   app.get('/api/status', asyncRoute(async (_req, res) => {
     const { configured } = configuration(env);
-    const status = { configured, connected: false, storage: 'supabase', max_audio_bytes: MAX_AUDIO_BYTES };
+    const status = { configured, connected: false, spoke_labels_ready: false, storage: 'supabase', max_audio_bytes: MAX_AUDIO_BYTES };
     if (!configured) return res.json(status);
     try {
       const { client, bucket } = services();
@@ -70,7 +70,14 @@ export function createApp({ env = process.env, clientFactory = createClient, now
       if (bucketResult.data.public !== false) {
         return res.json({ ...status, error: { code: 'BUCKET_NOT_PRIVATE', message: 'The recording storage bucket must be private. Run supabase/schema.sql to complete setup.' } });
       }
-      return res.json({ ...status, connected: true });
+      // Older deployments can stay connected while the additive label migration
+      // is pending. Probe the column separately instead of failing all access.
+      let labelsReady = false;
+      try {
+        const labelResult = await client.from(TABLE).select('spoke_label').limit(1);
+        labelsReady = !labelResult.error;
+      } catch { /* Report readiness without disclosing provider details. */ }
+      return res.json({ ...status, connected: true, spoke_labels_ready: labelsReady });
     } catch {
       return res.json({ ...status, error: { code: 'CONNECTION_FAILED', message: 'Supabase could not be reached. Check the server settings and try again.' } });
     }

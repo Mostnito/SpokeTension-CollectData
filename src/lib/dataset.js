@@ -1,9 +1,14 @@
-const FILTER_FIELDS = ['recorder', 'wheel_type', 'environment'];
+export const UNKNOWN_SPOKE_LABEL = 'unknown';
+
+const FILTER_FIELDS = ['recorder', 'wheel_type', 'environment', 'spoke_label'];
 
 /** Select a view of the dataset without changing its records or their order. */
 export function filterRecordings(records, filters = {}) {
   return records.filter((record) => FILTER_FIELDS.every((field) => {
     const value = filters[field] ?? '';
+    if (field === 'spoke_label' && value === UNKNOWN_SPOKE_LABEL) {
+      return record.spoke_label == null || record.spoke_label === '';
+    }
     return value === '' || record[field] === value;
   }));
 }

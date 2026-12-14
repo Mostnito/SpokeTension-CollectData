@@ -5,17 +5,31 @@ export default function DatasetRecord({
   number,
   recordedAt,
   t,
+  selected = false,
+  onSelect,
   onExport,
   onDelete,
 }) {
   return (
-    <article className="record-row">
-      <div className="record-index">{String(number).padStart(2, "0")}</div>
+    <article className={`record-row${selected ? " is-selected" : ""}`}>
+      <label className="record-select">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onSelect(record.id)}
+          aria-label={`${t.selectRecord}: ${record.recorder}, ${record.spoke_label || t.spokeLabelUnknown}, ${recordedAt}, #${number}`}
+        />
+        <span className="record-index">{String(number).padStart(2, "0")}</span>
+      </label>
       <div className="record-identity">
         <div className="record-name">
           <h2>{record.recorder}</h2>
           <span className="record-wheel">
             {record.wheel_type === "front" ? t.frontWheel : t.rearWheel}
+          </span>
+          <span className={`record-spoke-label${record.spoke_label ? "" : " is-unknown"}`}>
+            <span className="sr-only">{t.spokeLabel}: </span>
+            {record.spoke_label || t.spokeLabelUnknown}
           </span>
         </div>
         <time className="record-date" dateTime={record.recorded_at}>

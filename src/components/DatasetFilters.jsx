@@ -1,4 +1,6 @@
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { UNKNOWN_SPOKE_LABEL } from "../lib/dataset.js";
+import { getSpokeLabels } from "../lib/spokes.js";
 
 export default function DatasetFilters({
   filters,
@@ -10,6 +12,9 @@ export default function DatasetFilters({
   t,
 }) {
   const active = Object.values(filters).some(Boolean);
+  const spokeLabels = filters.wheel_type
+    ? getSpokeLabels(filters.wheel_type)
+    : [...getSpokeLabels("front"), ...getSpokeLabels("rear")];
   const fields = [
     {
       name: "recorder",
@@ -27,6 +32,15 @@ export default function DatasetFilters({
       options: [
         ["front", t.frontWheel],
         ["rear", t.rearWheel],
+      ],
+    },
+    {
+      name: "spoke_label",
+      label: t.spokeLabel,
+      all: t.allSpokes,
+      options: [
+        ...spokeLabels.map((label) => [label, label]),
+        [UNKNOWN_SPOKE_LABEL, t.spokeLabelUnknown],
       ],
     },
     {

@@ -1,6 +1,9 @@
+import { isSpokeLabelForWheel } from './spokes.js';
+
 export const EMPTY_RECORDING_FORM = Object.freeze({
   recorder: '',
   wheel_type: '',
+  spoke_label: '',
   spoke_length_mm: '',
   spoke_diameter_mm: '',
   tension_kgf: '',
@@ -115,10 +118,12 @@ export function applyWheelPreset(currentForm, wheel, state) {
   const current = { ...EMPTY_RECORDING_FORM, ...currentForm };
   const selectedWheel = WHEELS.includes(wheel) ? wheel : '';
   const preset = cleanState(state).presets[selectedWheel];
-  if (preset) return { ...current, ...preset, tension_kgf: '' };
+  const spokeLabel = isSpokeLabelForWheel(current.spoke_label, selectedWheel) ? current.spoke_label : '';
+  if (preset) return { ...current, ...preset, spoke_label: spokeLabel, tension_kgf: '' };
   return {
     ...current,
     wheel_type: selectedWheel,
+    spoke_label: spokeLabel,
     spoke_length_mm: '',
     spoke_diameter_mm: '',
     tension_kgf: '',

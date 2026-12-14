@@ -8,7 +8,7 @@ import {
 const front = Object.freeze({ wheel_type: 'front', spoke_length_mm: '280.5', spoke_diameter_mm: '1.8', temperature_c: '24.5' });
 const rear = Object.freeze({ wheel_type: 'rear', spoke_length_mm: '282', spoke_diameter_mm: '2', temperature_c: '26' });
 const liveForm = Object.freeze({
-  recorder: 'Sally', wheel_type: 'front', spoke_length_mm: '290',
+  recorder: 'Sally', wheel_type: 'front', spoke_label: 'FL-03', spoke_length_mm: '290',
   spoke_diameter_mm: '2.3', tension_kgf: '103.25', temperature_c: '27.5', environment: 'noisy',
 });
 
@@ -34,7 +34,7 @@ test('four-field front/rear drafts round-trip with independent diameters and pre
   assert.equal(restored.version, 3);
   assert.equal(restored.activeWheel, 'rear');
   assert.deepEqual(applyWheelPreset(liveForm, 'front', restored), { ...liveForm, ...front, tension_kgf: '' });
-  assert.deepEqual(applyWheelPreset(liveForm, 'rear', restored), { ...liveForm, ...rear, tension_kgf: '' });
+  assert.deepEqual(applyWheelPreset(liveForm, 'rear', restored), { ...liveForm, ...rear, spoke_label: '', tension_kgf: '' });
   const changedFront = rememberWheelPreset(restored, { ...front, spoke_diameter_mm: '1.6' });
   assert.deepEqual(changedFront.presets.rear, rear, 'updating front must not change rear diameter');
   assert.equal(restored.presets.front.spoke_diameter_mm, '1.8', 'the previous state remains immutable');
@@ -106,11 +106,11 @@ test('an incomplete migrated slot survives repeated version 3 saves and reloads 
 test('unconfigured wheels clear length, diameter and tension while successful saves still clear only tension', () => {
   const state = rememberWheelPreset(createPresetState(), front);
   assert.deepEqual(applyWheelPreset(liveForm, 'rear', state), {
-    ...liveForm, wheel_type: 'rear', spoke_length_mm: '', spoke_diameter_mm: '', tension_kgf: '',
+    ...liveForm, wheel_type: 'rear', spoke_label: '', spoke_length_mm: '', spoke_diameter_mm: '', tension_kgf: '',
   }, 'temperature, recorder and environment remain available');
   assert.deepEqual(nextRecordingForm(liveForm), { ...liveForm, tension_kgf: '' });
   assert.deepEqual(EMPTY_RECORDING_FORM, {
-    recorder: '', wheel_type: '', spoke_length_mm: '', spoke_diameter_mm: '',
+    recorder: '', wheel_type: '', spoke_label: '', spoke_length_mm: '', spoke_diameter_mm: '',
     tension_kgf: '', temperature_c: '', environment: '',
   });
 });
@@ -173,5 +173,27 @@ test('version 3 storage whitelists exactly four preset fields and strips private
   assert.deepEqual(JSON.parse(storage.value), loaded);
   assert.equal(loaded.presets.other, undefined);
   assert.equal({}.injected, undefined);
-  assert.doesNotMatch(storage.value, /recorder|environment|tension_kgf|must-not-persist|old-record-id|old\.mp3|injected/);
+  assert.doesNotMatch(storage.value, /recorder|environment|spoke_label|tension_kgf|must-not-persist|old-record-id|old\.mp3|injected/);
+});
+
+test('preset application keeps compatible spoke labels, clears invalid or incompatible labels and never stores them', () => {
+  const state = rememberWheelPreset(rememberWheelPreset(createPresetState(), front), rear);
+  for (const spoke_label of ['FL-01', 'FR-10']) {
+    const applied = applyWheelPreset({ ...liveForm, spoke_label }, 'front', state);
+    assert.equal(applied.spoke_label, spoke_label);
+    assert.equal(nextRecordingForm(applied).spoke_label, spoke_label, 'saving a recording must retain its current spoke label');
+    assert.equal(applyWheelPreset(applied, 'rear', state).spoke_label, '', 'front labels cannot follow a switch to rear');
+  }
+  const rearForm = { ...liveForm, wheel_type: 'rear', spoke_label: 'BR-16' };
+  assert.equal(applyWheelPreset(rearForm, 'rear', state).spoke_label, 'BR-16');
+  assert.equal(applyWheelPreset(rearForm, 'front', state).spoke_label, '');
+  for (const spoke_label of ['FL-11', 'FL-1', 'fl-01', 'unknown', null]) {
+    assert.equal(applyWheelPreset({ ...liveForm, spoke_label }, 'front', state).spoke_label, '');
+  }
+  assert.equal(applyWheelPreset(liveForm, '', state).spoke_label, '');
+  const storage = memoryStorage();
+  const savedFromForm = rememberWheelPreset(state, { ...liveForm, ...front });
+  assert.equal(saveWheelPresets(savedFromForm, storage), true);
+  assert.doesNotMatch(storage.value, /spoke_label|FL-03/);
+  assert.equal(loadWheelPresets(storage).version, 3, 'spoke labels do not change the preset storage schema');
 });

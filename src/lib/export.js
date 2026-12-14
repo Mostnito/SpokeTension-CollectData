@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 
 export const METADATA_FIELDS = [
-  'schema_version', 'id', 'recorded_at', 'recorder', 'wheel_type',
+  'schema_version', 'id', 'recorded_at', 'recorder', 'wheel_type', 'spoke_label',
   'spoke_length_mm', 'spoke_diameter_mm', 'tension_kgf', 'temperature_c',
   'environment', 'duration_ms', 'sample_rate_hz', 'channels', 'bitrate_kbps',
   'audio_size_bytes', 'audio_mime', 'audio_file',

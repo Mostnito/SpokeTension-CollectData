@@ -76,6 +76,7 @@ test('status verifies both database access and private storage before reporting 
   const healthy = await request('/api/status');
   assert.equal(healthy.data.configured, true);
   assert.equal(healthy.data.connected, true);
+  assert.equal(healthy.data.spoke_labels_ready, true);
   mock.client.storage.getBucket = async () => ({ data: null, error: { message: 'Provider response contains server-secret' } });
   const missingBucket = await request('/api/status');
   assert.equal(missingBucket.data.configured, true);
@@ -86,6 +87,38 @@ test('status verifies both database access and private storage before reporting 
   const publicBucket = await request('/api/status');
   assert.equal(publicBucket.data.connected, false);
   assert.equal(publicBucket.data.error.code, 'BUCKET_NOT_PRIVATE');
+});
+
+test('a pending spoke-label migration does not mark a working database disconnected', async (t) => {
+  const mock = fixture();
+  const from = mock.client.from;
+  let labelProbeCount = 0;
+  mock.client.from = (...args) => {
+    const query = from(...args);
+    let selected;
+    const limit = query.limit;
+    query.select = (columns) => { selected = columns; return query; };
+    query.limit = async (count) => {
+      if (selected === 'spoke_label') {
+        labelProbeCount++;
+        return { data: null, error: { message: 'Column missing; provider detail server-secret' } };
+      }
+      return limit(count);
+    };
+    return query;
+  };
+  const request = await serve(t, mock.options);
+  const status = await request('/api/status');
+  assert.equal(status.response.status, 200);
+  assert.equal(status.data.connected, true);
+  assert.equal(status.data.spoke_labels_ready, false);
+  assert.equal(labelProbeCount, 1);
+  assert.equal(JSON.stringify(status.data).includes('server-secret'), false);
+  mock.client.storage.getBucket = async () => ({ data: { public: true }, error: null });
+  const unavailable = await request('/api/status');
+  assert.equal(unavailable.data.connected, false);
+  assert.equal(unavailable.data.spoke_labels_ready, false);
+  assert.equal(labelProbeCount, 1, 'do not probe the new column until ordinary database and bucket checks pass');
 });
 
 test('status reports configured but disconnected when database access fails', async (t) => {
@@ -118,8 +151,49 @@ test('signed upload and finalization save validated metadata and retry idempoten
   assert.equal(saved.data.record.audio_size_bytes, 2048);
   assert.equal(saved.data.record.audio_path, upload.audio_path);
   assert.equal(saved.data.record.audio_url.includes('download-token'), true);
+  assert.equal(saved.data.record.spoke_label, null);
   const retry = await request('/api/records', body);
   assert.equal(retry.response.status, 200);
+  assert.equal(mock.inserts, 1);
+});
+
+test('repeated spoke labels persist on separate clips while idempotent retries keep the original label', async (t) => {
+  const mock = fixture();
+  const request = await serve(t, mock.options);
+  const { data: firstUpload } = await request('/api/uploads', { audio_size_bytes: 2048 });
+  const firstBody = { ...metadata, spoke_label: 'FL-04', id: firstUpload.id, upload_token: firstUpload.upload_token };
+  const first = await request('/api/records', firstBody);
+  assert.equal(first.response.status, 201);
+  assert.equal(first.data.record.spoke_label, 'FL-04');
+  const changedRetry = await request('/api/records', { ...firstBody, spoke_label: 'FR-10' });
+  assert.equal(changedRetry.response.status, 200);
+  assert.equal(changedRetry.data.record.spoke_label, 'FL-04');
+  const legacyRetry = await request('/api/records', { ...firstBody, spoke_label: undefined });
+  assert.equal(legacyRetry.response.status, 200);
+  assert.equal(legacyRetry.data.record.spoke_label, 'FL-04');
+  const { data: secondUpload } = await request('/api/uploads', { audio_size_bytes: 2048 });
+  const second = await request('/api/records', { ...firstBody, id: secondUpload.id, upload_token: secondUpload.upload_token });
+  assert.equal(second.response.status, 201);
+  assert.equal(second.data.record.spoke_label, 'FL-04');
+  assert.notEqual(second.data.record.id, first.data.record.id);
+  assert.equal(mock.inserts, 2);
+  const listing = await request('/api/records');
+  assert.deepEqual(listing.data.records.map((row) => row.spoke_label), ['FL-04', 'FL-04']);
+});
+
+test('an invalid label cannot commit metadata and can be corrected using the same uploaded receipt', async (t) => {
+  const mock = fixture();
+  const request = await serve(t, mock.options);
+  const { data: upload } = await request('/api/uploads', { audio_size_bytes: 2048 });
+  const body = { ...metadata, id: upload.id, upload_token: upload.upload_token };
+  const invalid = await request('/api/records', { ...body, spoke_label: 'BL-16' });
+  assert.equal(invalid.response.status, 400);
+  assert.equal(invalid.data.error.code, 'INVALID_SPOKE_LABEL');
+  assert.equal(mock.inserts, 0);
+  const corrected = await request('/api/records', { ...body, spoke_label: 'FL-10' });
+  assert.equal(corrected.response.status, 201);
+  assert.equal(corrected.data.record.spoke_label, 'FL-10');
+  assert.equal(corrected.data.record.id, upload.id);
   assert.equal(mock.inserts, 1);
 });
 

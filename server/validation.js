@@ -1,4 +1,5 @@
-import { badRequest } from './errors.js';
+import { ApiError, badRequest } from './errors.js';
+import { isSpokeLabelForWheel } from '../src/lib/spokes.js';
 
 export const MAX_AUDIO_BYTES = 50_000_000;
 export const RECORDERS = ['Most', 'Alexander', 'Sally', 'Devolia'];
@@ -50,12 +51,20 @@ export function validateRecord(body) {
   }
   if (body.channels !== 1) throw badRequest('Audio must be mono (channels = 1).');
   if (body.bitrate_kbps !== 192) throw badRequest('MP3 bitrate must be 192 kbps.');
+  const wheel = oneOf(body.wheel_type, ['front', 'rear'], 'wheel_type');
+  const spokeLabel = body.spoke_label === undefined || body.spoke_label === null || body.spoke_label === ''
+    ? null
+    : body.spoke_label;
+  if (spokeLabel !== null && !isSpokeLabelForWheel(spokeLabel, wheel)) {
+    throw new ApiError(400, 'INVALID_SPOKE_LABEL', 'Choose a valid spoke label for the selected wheel.');
+  }
   return {
     id: body.id.toLowerCase(),
     schema_version: 1,
     recorded_at: new Date(body.recorded_at).toISOString(),
     recorder: oneOf(body.recorder, RECORDERS, 'recorder'),
-    wheel_type: oneOf(body.wheel_type, ['front', 'rear'], 'wheel_type'),
+    wheel_type: wheel,
+    spoke_label: spokeLabel,
     spoke_length_mm: positiveNumber(body.spoke_length_mm, 'spoke_length_mm'),
     spoke_diameter_mm: positiveNumber(body.spoke_diameter_mm, 'spoke_diameter_mm'),
     tension_kgf: positiveNumber(body.tension_kgf, 'tension_kgf'),

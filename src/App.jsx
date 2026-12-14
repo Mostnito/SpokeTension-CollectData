@@ -31,7 +31,8 @@ import WheelPresetDialog from "./components/WheelPresetDialog.jsx";
 import { SpokeRecorder } from "./audio/recorder.js";
 import { exportDataset, exportFilename, downloadBlob } from "./lib/export.js";
 import { request, saveRecording } from "./lib/api.js";
-import { filterRecordings, sortRecordings } from "./lib/dataset.js";
+import { filterRecordings, sortRecordings, UNKNOWN_SPOKE_LABEL } from "./lib/dataset.js";
+import { getSpokeLabels, isSpokeLabelForWheel } from "./lib/spokes.js";
 import {
   EMPTY_RECORDING_FORM as EMPTY_FORM,
   applyWheelPreset,
@@ -41,7 +42,7 @@ import {
   rememberWheelPreset,
   saveWheelPresets,
 } from "./lib/presets.js";
-const EMPTY_FILTERS = { recorder: "", wheel_type: "", environment: "" };
+const EMPTY_FILTERS = { recorder: "", wheel_type: "", spoke_label: "", environment: "" };
 const LOCALES = { en: "en-GB", th: "th-TH", zh: "zh-TW" };
 const readPreference = (key, fallback) => {
   try {
@@ -344,9 +345,11 @@ export default function App() {
   );
   const [page, setPage] = useState("record");
   const [connection, setConnection] = useState("checking");
+  const [labelSchemaReady, setLabelSchemaReady] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [records, setRecords] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [selectedRecordIds, setSelectedRecordIds] = useState(() => new Set());
   const [sortOrder, setSortOrder] = useState("newest");
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [listError, setListError] = useState(false);
@@ -378,8 +381,47 @@ export default function App() {
   const t = translations[language];
   const busyCapture = ["requesting", "recording", "encoding"].includes(status);
   const visibleRecords = sortRecordings(filterRecordings(records, filters), sortOrder);
+  const selectedRecords = visibleRecords.filter((row) => selectedRecordIds.has(row.id));
+  const allVisibleSelected = visibleRecords.length > 0 && selectedRecords.length === visibleRecords.length;
+  const datasetDisabled = loadingRecords || connection !== "connected";
   const hasFilters = Object.values(filters).some(Boolean);
-  const clearFilters = () => setFilters(EMPTY_FILTERS);
+  const clearFilters = () => {
+    setFilters(EMPTY_FILTERS);
+    setSelectedRecordIds(new Set());
+  };
+  const updateFilter = (name, value) => {
+    setFilters((previous) => {
+      const next = { ...previous, [name]: value };
+      if (
+        name === "wheel_type" && value && next.spoke_label &&
+        next.spoke_label !== UNKNOWN_SPOKE_LABEL &&
+        !isSpokeLabelForWheel(next.spoke_label, value)
+      ) next.spoke_label = "";
+      return next;
+    });
+    setSelectedRecordIds(new Set());
+  };
+  const toggleRecord = (id) => {
+    setSelectedRecordIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAllRecords = () => {
+    setSelectedRecordIds(
+      allVisibleSelected ? new Set() : new Set(visibleRecords.map((row) => row.id)),
+    );
+  };
+
+  useEffect(() => {
+    const existingIds = new Set(records.map((row) => row.id));
+    setSelectedRecordIds((previous) => {
+      const next = new Set([...previous].filter((id) => existingIds.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [records]);
 
   useEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-Hant" : language;
@@ -445,6 +487,7 @@ export default function App() {
     setConnection("checking");
     try {
       const result = await request("/status");
+      setLabelSchemaReady(result.spoke_labels_ready === true);
       if (!result.configured) setConnection("missing");
       else if (result.connected === false) setConnection("error");
       else await loadRecords();
@@ -576,6 +619,8 @@ export default function App() {
       !audio ||
       saving ||
       connection !== "connected" ||
+      !labelSchemaReady ||
+      !isSpokeLabelForWheel(form.spoke_label, form.wheel_type) ||
       !formElement.current.reportValidity()
     )
       return;
@@ -599,17 +644,25 @@ export default function App() {
       setNotification("saveSuccess");
     } catch (err) {
       retryUpload.current = err.reservation || null;
-      if (err.reservation) {
-        retryMetadata.current = {
-          ...form,
-          spoke_length_mm: Number(form.spoke_length_mm),
-          spoke_diameter_mm: Number(form.spoke_diameter_mm),
-          tension_kgf: Number(form.tension_kgf),
-          temperature_c: Number(form.temperature_c),
-        };
-      } else retryMetadata.current = null;
-      setPendingSave(Boolean(err.reservation));
-      setErrorKey("saveError");
+      if (err.code === "INVALID_SPOKE_LABEL") {
+        // This validation failure happens before a metadata commit. Keep the
+        // uploaded audio receipt, but let the user correct the label.
+        retryMetadata.current = null;
+        setPendingSave(false);
+        setErrorKey("spokeLabelInvalid");
+      } else {
+        if (err.reservation) {
+          retryMetadata.current = {
+            ...form,
+            spoke_length_mm: Number(form.spoke_length_mm),
+            spoke_diameter_mm: Number(form.spoke_diameter_mm),
+            tension_kgf: Number(form.tension_kgf),
+            temperature_c: Number(form.temperature_c),
+          };
+        } else retryMetadata.current = null;
+        setPendingSave(Boolean(err.reservation));
+        setErrorKey("saveError");
+      }
     } finally {
       setSaving(false);
     }
@@ -617,6 +670,7 @@ export default function App() {
   const filled = Object.values(form).filter((value) => value !== "").length;
   const validForm =
     filled === Object.keys(EMPTY_FORM).length &&
+    isSpokeLabelForWheel(form.spoke_label, form.wheel_type) &&
     ["spoke_length_mm", "spoke_diameter_mm", "tension_kgf"].every(
       (key) => Number(form[key]) > 0,
     ) &&
@@ -627,6 +681,7 @@ export default function App() {
     const next = { ...wheelPresets, activeWheel: wheel };
     setWheelPresets(next);
     saveWheelPresets(next);
+    if (errorKey === "spokeLabelInvalid") setErrorKey("");
   };
   const savePreset = (draft) => {
     if (saving || pendingSave || busyCapture || !canSaveWheelPreset(draft)) return;
@@ -644,6 +699,7 @@ export default function App() {
       return;
     }
     setForm((previous) => ({ ...previous, [name]: value }));
+    if (name === "spoke_label" && errorKey === "spokeLabelInvalid") setErrorKey("");
   };
   const stateLabel = {
     idle: t.readyToRecord,
@@ -661,7 +717,11 @@ export default function App() {
         value={form[name]}
         onChange={(e) => update(name, e.target.value)}
         required
-        disabled={saving || pendingSave || (name === "wheel_type" && busyCapture)}
+        disabled={
+          saving || pendingSave ||
+          (name === "wheel_type" && busyCapture) ||
+          (name === "spoke_label" && !form.wheel_type)
+        }
       >
         <option value="" disabled>
           {label}
@@ -992,6 +1052,16 @@ export default function App() {
                         ["rear", t.rearWheel],
                       ])}
                     </Field>
+                    <Field
+                      label={<label htmlFor="spoke_label">{t.spokeLabel}</label>}
+                      className="full-width"
+                    >
+                      {select(
+                        "spoke_label",
+                        t.selectSpokeLabel,
+                        getSpokeLabels(form.wheel_type).map((label) => [label, label]),
+                      )}
+                    </Field>
                     {numeric(
                       "spoke_length_mm",
                       t.spokeLength,
@@ -1028,7 +1098,16 @@ export default function App() {
                   </div>
                   <div className="save-area">
                     <p className="next-recording-hint">{t.presetNextHint}</p>
-                    {errorKey === "saveError" && (
+                    {connection === "connected" && !labelSchemaReady && (
+                      <div className="label-schema-notice" role="status">
+                        <strong>{t.labelSchemaTitle}</strong>
+                        <p>{t.labelSchemaRequired}</p>
+                        <button type="button" className="button secondary" onClick={checkConnection}>
+                          <RotateCcw size={14} />{t.retry}
+                        </button>
+                      </div>
+                    )}
+                    {["saveError", "spokeLabelInvalid"].includes(errorKey) && (
                       <div className="error-message" role="alert">
                         {t[errorKey]}
                       </div>
@@ -1040,6 +1119,7 @@ export default function App() {
                         saving ||
                         !audio ||
                         !validForm ||
+                        !labelSchemaReady ||
                         connection !== "connected" ||
                         busyCapture
                       }
@@ -1106,9 +1186,7 @@ export default function App() {
               filters={filters}
               sortOrder={sortOrder}
               onSortChange={setSortOrder}
-              onChange={(name, value) =>
-                setFilters((previous) => ({ ...previous, [name]: value }))
-              }
+              onChange={updateFilter}
               onClear={clearFilters}
               disabled={connection !== "connected"}
               t={t}
@@ -1136,6 +1214,33 @@ export default function App() {
                 aria-label={t.retry}
               >
                 <RotateCcw size={16} className={loadingRecords ? "spin" : ""} />
+              </button>
+            </div>
+            <div className="dataset-selection">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={toggleAllRecords}
+                disabled={datasetDisabled || !visibleRecords.length}
+              >
+                {allVisibleSelected ? <X size={16} /> : <Check size={16} />}
+                {allVisibleSelected ? t.deselectAll : t.selectAll}
+              </button>
+              <span className="selection-count" role="status">
+                {t.selectedCount.replace("{count}", selectedRecords.length)}
+              </span>
+              <button
+                type="button"
+                className="button secondary export-selected"
+                disabled={datasetDisabled || !selectedRecords.length}
+                onClick={() => {
+                  setExportArchive(true);
+                  setExportScopeKey("selectedRecords");
+                  setExportRecords(selectedRecords);
+                }}
+              >
+                <ArrowDownToLine size={16} />
+                {t.exportSelected}
               </button>
             </div>
             {loadingRecords ? (
@@ -1202,6 +1307,8 @@ export default function App() {
                     number={sortOrder === "newest" ? visibleRecords.length - index : index + 1}
                     recordedAt={formatDate(row.recorded_at, language)}
                     t={t}
+                    selected={selectedRecordIds.has(row.id)}
+                    onSelect={toggleRecord}
                     onExport={(record) => {
                       setExportArchive(false);
                       setExportScopeKey("singleRecord");

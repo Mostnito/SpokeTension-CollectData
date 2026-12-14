@@ -34,6 +34,24 @@ test('validation rejects missing, coerced, nonfinite and physically impossible v
   assert.equal(validateRecord({ ...valid, temperature_c: 0 }).temperature_c, 0);
 });
 
+test('spoke labels remain optional for legacy saves and validate their physical wheel and range', () => {
+  for (const spoke_label of [undefined, null, '']) {
+    assert.equal(validateRecord({ ...valid, spoke_label }).spoke_label, null);
+  }
+  for (const spoke_label of ['FL-01', 'FL-10', 'FR-01', 'FR-10']) {
+    assert.equal(validateRecord({ ...valid, spoke_label }).spoke_label, spoke_label);
+  }
+  for (const spoke_label of ['BL-01', 'BL-16', 'BR-01', 'BR-16']) {
+    assert.equal(validateRecord({ ...valid, wheel_type: 'rear', spoke_label }).spoke_label, spoke_label);
+  }
+  for (const spoke_label of ['FL-00', 'FR-11', 'BL-01', 'FL-1', 'fl-01', ' FL-01', 'FL-01 ', 1, {}, true]) {
+    assert.throws(() => validateRecord({ ...valid, spoke_label }), { status: 400, code: 'INVALID_SPOKE_LABEL' });
+  }
+  for (const spoke_label of ['FL-01', 'BR-17', 'BL-00']) {
+    assert.throws(() => validateRecord({ ...valid, wheel_type: 'rear', spoke_label }), { status: 400, code: 'INVALID_SPOKE_LABEL' });
+  }
+});
+
 test('upload validation applies the documented Supabase Free file ceiling', () => {
   assert.equal(validateUpload({ audio_size_bytes: MAX_AUDIO_BYTES }).audio_size_bytes, MAX_AUDIO_BYTES);
   for (const size of [0, -1, '100', 1.5, MAX_AUDIO_BYTES + 1]) {

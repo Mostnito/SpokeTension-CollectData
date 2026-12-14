@@ -26,6 +26,22 @@ function csvIds(csv) {
 }
 
 for (const format of ['json', 'csv']) {
+  test(`spoke filtering exports only the matching ${format.toUpperCase()} rows and audio`, async () => {
+    const labeled = records.map((record, index) => ({
+      ...record,
+      spoke_label: ['FL-01', 'BL-01', 'FL-01', null, 'FR-01'][index],
+    }));
+    const selected = filterRecordings(labeled, { wheel_type: 'front', spoke_label: 'FL-01' });
+    const blob = await exportDataset(selected, { mode: 'both', format, archive: true });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const metadata = await zip.file(`metadata.${format}`).async('string');
+    const ids = format === 'json' ? JSON.parse(metadata).map((row) => row.id) : csvIds(metadata);
+    assert.deepEqual(ids, ['record-a', 'record-c']);
+    assert.deepEqual(Object.values(zip.files).filter((entry) => !entry.dir).map((entry) => entry.name).sort(), [
+      'audio/record-a.mp3', 'audio/record-c.mp3', `metadata.${format}`,
+    ]);
+  });
+
   test(`combined filters export exactly the matching ${format.toUpperCase()} rows and paired audio`, async () => {
     const selected = filterRecordings(records, { recorder: 'Most', wheel_type: 'front', environment: 'quiet' });
     const blob = await exportDataset(selected, { mode: 'both', format, archive: true });
