@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Check, Trash2 } from "lucide-react";
 
 export default function DatasetRecord({
   record,
@@ -12,15 +12,21 @@ export default function DatasetRecord({
 }) {
   return (
     <article className={`record-row${selected ? " is-selected" : ""}`}>
-      <label className="record-select">
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={() => onSelect(record.id)}
-          aria-label={`${t.selectRecord}: ${record.recorder}, ${record.spoke_label || t.spokeLabelUnknown}, ${recordedAt}, #${number}`}
-        />
+      <div className="record-selection">
         <span className="record-index">{String(number).padStart(2, "0")}</span>
-      </label>
+        <label className="record-select">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onSelect(record.id)}
+            aria-label={`${t.selectRecord}: ${record.recorder}, ${record.spoke_label || t.spokeLabelUnknown}, ${recordedAt}, #${number}`}
+          />
+          <span className="record-select-control" aria-hidden="true">
+            <span className="record-select-mark"><Check size={14} strokeWidth={3} /></span>
+            <span>{selected ? t.selectedShort : t.selectShort}</span>
+          </span>
+        </label>
+      </div>
       <div className="record-identity">
         <div className="record-name">
           <h2>{record.recorder}</h2>

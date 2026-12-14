@@ -1216,14 +1216,15 @@ export default function App() {
                 <RotateCcw size={16} className={loadingRecords ? "spin" : ""} />
               </button>
             </div>
-            <div className="dataset-selection">
+            <div className={`dataset-selection${selectedRecords.length ? " has-selection" : ""}`}>
               <button
                 type="button"
-                className="button secondary"
+                className="button selection-toggle"
                 onClick={toggleAllRecords}
                 disabled={datasetDisabled || !visibleRecords.length}
+                aria-pressed={allVisibleSelected}
               >
-                {allVisibleSelected ? <X size={16} /> : <Check size={16} />}
+                {allVisibleSelected ? <CheckCircle2 size={18} /> : <Square size={18} />}
                 {allVisibleSelected ? t.deselectAll : t.selectAll}
               </button>
               <span className="selection-count" role="status">

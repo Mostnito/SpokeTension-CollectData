@@ -1038,15 +1038,44 @@ audio {
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 16px 0;
+  padding: 14px;
+  margin: 18px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.dataset-selection.has-selection {
+  border-color: var(--blue);
 }
 .dataset-selection .button {
   min-height: 44px;
 }
+.selection-toggle {
+  border: 1px solid var(--blue);
+  border-radius: 9px;
+  color: var(--blue);
+  background: var(--blue-pale);
+  font-weight: 400;
+}
+.selection-toggle:hover:not(:disabled),
+.selection-toggle[aria-pressed="true"] {
+  background: var(--blue);
+  color: var(--surface);
+}
+.selection-toggle:disabled {
+  opacity: 0.45;
+}
 .selection-count {
-  color: var(--muted);
+  color: var(--text);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: var(--surface-secondary);
+}
+.has-selection .selection-count {
+  color: var(--blue);
+  background: var(--blue-pale);
 }
 .export-selected {
   margin-left: auto;
@@ -1089,8 +1118,8 @@ audio {
 }
 .record-row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  grid-template-areas: "index identity actions" ". measurements actions" ". player actions";
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  grid-template-areas: "index identity actions" "index measurements actions" "index player actions";
   gap: 12px 20px;
   align-items: start;
   padding: 24px 0;
@@ -1099,22 +1128,73 @@ audio {
 .record-row.is-selected {
   border-color: var(--blue);
 }
-.record-select {
+.record-selection {
   grid-area: index;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding-top: 4px;
+  gap: 8px;
+}
+.record-select {
+  position: relative;
+  display: block;
+  width: 64px;
   cursor: pointer;
 }
 .record-select input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.record-select-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 7px 4px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.record-select-mark {
+  display: grid;
+  place-items: center;
   width: 20px;
   height: 20px;
-  margin: 0;
-  accent-color: var(--blue);
-  cursor: pointer;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+}
+.record-select-mark svg {
+  visibility: hidden;
+}
+.record-select:hover .record-select-control {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--blue-pale);
+}
+.record-select input:checked + .record-select-control {
+  border-color: var(--blue);
+  color: var(--surface);
+  background: var(--blue);
+  box-shadow: 0 3px 8px #2563eb20;
+}
+.record-select input:checked + .record-select-control .record-select-mark svg {
+  visibility: visible;
+}
+.record-select input:focus-visible + .record-select-control {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
 }
 .record-actions {
   grid-area: actions;
@@ -1171,7 +1251,6 @@ audio {
   font-size: 10px;
 }
 .record-index {
-  grid-area: index;
   width: 40px;
   height: 40px;
   border-radius: 9px;
@@ -1802,6 +1881,12 @@ audio {
   }
   .dataset-selection {
     gap: 10px;
+    padding: 12px;
+  }
+  .dataset-selection .selection-count {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 6px 8px;
   }
   .dataset-selection .export-selected {
     flex-basis: 100%;
@@ -1814,7 +1899,7 @@ audio {
     font-size: 17px;
   }
   .record-row {
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     grid-template-areas: "index identity" "measurements measurements" "player player" "actions actions";
     gap: 16px 12px;
     padding: 16px;
@@ -1828,8 +1913,8 @@ audio {
     margin-top: 16px;
   }
   .record-index {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     border-radius: 7px;
     font-size: 10px;
   }
